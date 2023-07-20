@@ -3,7 +3,10 @@
 This script walks through all custom field, status, or resolution names
 and calculates similarity based on the Jaccard similarity coefficient.
 
-Usage: similarity-checker.py <object type> <min similarity>
+The output is a semicolon separated CSV of the matching object names and
+their match percentage.
+
+Usage: similarity-checker.py <base url> <object type> <min similarity>
 
 Valid object types:
     * Custom fields ("customfield", "cf", "c")
@@ -16,15 +19,17 @@ based on the Jaccard index value. 0.3 is a reasonable default.
 Requires:
     * requests (https://pypi.org/project/requests/)
     * jira (https://pypi.org/project/jira/)
+
+TODO:
+    * Issue Links (inward/outward)
+    * Cloud version
 """
 
-import difflib
+from datetime import datetime
 from jira import JIRA
-import sys
+import difflib
 import getpass
-
-# Should this be an arg too?
-baseurl = "https://instenv-130337-tfhp.instenv.internal.atlassian.com/"
+import sys
 
 def jaccard_similarity(doc1, doc2): 
     
@@ -64,42 +69,81 @@ def get_resolutions():
         resolution_names.append(resolution.name)
     return resolution_names
 
+def get_priorities():
+    priority_names = []
+    all_priorities = jira.priorities()
+    for priority in all_priorities:
+        priority_names.append(priority.name)
+    return priority_names
+
+def get_issuetypes():
+    issuetypes_names = []
+    all_issuetypes = jira.issue_types()
+    for issuetypes in all_issuetypes:
+        issuetypes_names.append(issuetypes.name)
+    return issuetypes_names
+
+def get_issuelinks():
+    issuelinks_names = []
+    all_issuelinks = jira.issue_link_types()
+    for issuelinks in all_issuelinks:
+        issuelinks_names.append(issuelinks.name)
+    return issuelinks_names
+
 if __name__ == '__main__':
-    if len(sys.argv) < 2:
-        print('Usage: similarity-checker.py <object type> <min similarity>')
+    if len(sys.argv) < 3:
+        print('Usage: similarity-checker.py <base url> <object type> <min similarity>')
     else:
         username = input('Username: ')
         password = getpass.getpass('Password: ')
+
+        baseurl = sys.argv[1]
 
         jira = JIRA(
         server=baseurl,
         basic_auth=(username, password)
         )
 
-        min_similatiry = float(sys.argv[2])
+        min_similarity = float(sys.argv[3])
 
         objnames = []
-        if sys.argv[1] in ["customfield", "cf", "c"]:
+        objtype = ''
+        if sys.argv[2] in ["customfield", "cf", "c"]:
             objnames = get_fields()
-        elif sys.argv[1] in ["status", "statuses", "s"]:
+            objtype = "customfield"
+        elif sys.argv[2] in ["status", "statuses", "s"]:
             objnames = get_statuses()
-        elif sys.argv[1] in ["resolution", "res", "r"]:
+            objtype = "statuses"
+        elif sys.argv[2] in ["resolution", "res", "r"]:
             objnames = get_resolutions()
+            objtype = "resolutions"
+        elif sys.argv[2] in ["priority", "priorities", "p"]:
+            objnames = get_priorities()
+            objtype = "priorities"
+        elif sys.argv[2] in ["issuetype", "type", "it"]:
+            objnames = get_issuetypes()
+            objtype = "issuetypes"
+        elif sys.argv[2] in ["issuelink", "issuelinks" "links", "il"]:
+            objnames = get_issuelinks()
+            objtype = "issuelinks"
         else:
             print('Invalid object name. Valid object names: "customfield", "cf", "c", "status", "statuses", "s", "resolution", "res", "r"')
             exit()
 
+        print(objnames)
         end = len(objnames)
 
-        end_result = open("status_results.txt","a")
+        current_date = datetime.today().strftime('%Y-%m-%d-%H-%M-%S')
+        filename = f"{objtype}_results_{current_date}.txt"
+
+        end_result = open(filename,"a")
 
         for i in range(end-1): 
             obj1 = objnames[i]
             for j in range(i+1,end):
                 obj2 = objnames[j]
                 js = jaccard_similarity(obj1, obj2)
-                if js >= min_similatiry:
+                if js >= min_similarity:
                     strLine = str(obj1 + ";" + obj2 + ";" + str(js) + "\n")
-                    print(strLine)
                     end_result.write(strLine)
         end_result.close()
